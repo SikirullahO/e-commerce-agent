@@ -32,7 +32,11 @@ const productSchema = z.object({
     .trim()
     .max(500)
     .transform((value) => value || null)
-    .refine((value) => value === null || /^https:\/\/\S+$/.test(value), "The image address must start with https://"),
+    // An https link, or one of the photos shipped with the site.
+    .refine(
+      (value) => value === null || /^https:\/\/\S+$/.test(value) || /^\/products\/[a-z0-9-]+\.(jpg|png|webp)$/.test(value),
+      "The image address must start with https://",
+    ),
 });
 
 const readProduct = (form: FormData) =>
