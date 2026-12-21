@@ -80,6 +80,9 @@ repositories hold SQL. The same layering scales to separate services later.
   address. Sellers can only reach their own products and order items. JSON
   endpoints refuse calls from other sites, and security headers are set.
 
+Product photos in `public/products` are from [Unsplash](https://unsplash.com), under the
+[Unsplash License](https://unsplash.com/license). Sellers can add their own with any https link.
+
 ### Tech
 
 TypeScript · Next.js 16 (App Router, server actions) · React 19 · PostgreSQL
