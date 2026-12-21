@@ -159,7 +159,14 @@ export function AgentChat({
         <p className="rounded-lg bg-slate-100 p-3">{greeting}</p>
         <p className="flex items-start gap-2 text-xs text-slate-500">
           <ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden />
-          The assistant only suggests changes. Nothing happens until you press Approve.
+          <span>
+            Changes to your {endpoint === "/api/seller-agent" ? "shop" : "cart"} happen only when you press Approve. It remembers
+            preferences you state;{" "}
+            <Link href="/memory" className="underline">
+              see or delete them
+            </Link>
+            .
+          </span>
         </p>
         {signedIn && messages.length === 0 && (
           <div className="flex flex-wrap gap-2">
