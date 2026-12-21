@@ -252,6 +252,15 @@ describe.skipIf(!url)("with a database", async () => {
     expect((await cart.getCart(buyer))[0].quantity).toBe(5);
   });
 
+  it("accepts https and bundled product photos, nothing else", async () => {
+    const withImage = (imageUrl: string) =>
+      products.createProduct(sellerA, { title: "Photo test", description: "A product with a photo", category: "Home", price: 1_000_00, stock: 1, imageUrl });
+    await expect(withImage("/products/kettle.jpg")).resolves.toBeTruthy();
+    await expect(withImage("https://images.example.com/a.jpg")).resolves.toBeTruthy();
+    await expect(withImage("javascript:alert(1)")).rejects.toThrow();
+    await expect(withImage("/products/../../etc/passwd")).rejects.toThrow();
+  });
+
   it("stores prices above ₦21 million", async () => {
     const car = await product(sellerA, 45_000_000_00, 2, "Toyota Corolla");
     await cart.changeCartLine(buyer, car, { delta: 2 });
