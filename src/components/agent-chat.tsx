@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, Check, Send, ShieldCheck, X } from "lucide-react";
+import { Bot, Check, MessageSquarePlus, Send, ShieldCheck, X } from "lucide-react";
 import { formatNaira } from "@/lib/money";
 
 interface Approval {
@@ -49,12 +49,40 @@ export function AgentChat({
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [restored, setRestored] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, sending]);
+
+  // Reopens the latest conversation from the server, so leaving the page loses nothing.
+  useEffect(() => {
+    if (!open || !signedIn || restored) return;
+    let cancelled = false;
+    fetch(endpoint, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { sessionId: string | null; messages: Message[] } | null) => {
+        if (cancelled || !body?.sessionId) return;
+        // Only if nothing was typed while it loaded.
+        setMessages((current) => (current.length ? current : body.messages));
+        setSessionId((current) => current ?? body.sessionId);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setRestored(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, signedIn, restored, endpoint]);
+
+  const newChat = () => {
+    setSessionId(null);
+    setMessages([]);
+    setError(null);
+  };
 
   const post = (session: string | null, content: string) =>
     fetch(endpoint, {
@@ -148,11 +176,23 @@ export function AgentChat({
         <h2 className="flex items-center gap-2 font-semibold">
           <Bot size={18} aria-hidden /> {title}
         </h2>
-        {floating && (
-          <button type="button" onClick={() => setOpen(false)} aria-label={`Close ${title}`} className="rounded p-1 hover:bg-white/10">
-            <X size={18} aria-hidden />
-          </button>
-        )}
+        <div className="flex items-center gap-1">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={newChat}
+              disabled={sending}
+              className="flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-white/10"
+            >
+              <MessageSquarePlus size={16} aria-hidden /> New chat
+            </button>
+          )}
+          {floating && (
+            <button type="button" onClick={() => setOpen(false)} aria-label={`Close ${title}`} className="rounded p-1 hover:bg-white/10">
+              <X size={18} aria-hidden />
+            </button>
+          )}
+        </div>
       </header>
 
       <div ref={logRef} role="log" aria-live="polite" className="flex-1 space-y-3 overflow-y-auto p-4 text-sm">
@@ -168,7 +208,8 @@ export function AgentChat({
             .
           </span>
         </p>
-        {signedIn && messages.length === 0 && (
+        {signedIn && !restored && <p className="text-slate-500">Loading your conversation…</p>}
+        {signedIn && restored && messages.length === 0 && (
           <div className="flex flex-wrap gap-2">
             {suggestions.map((suggestion) => (
               <button
