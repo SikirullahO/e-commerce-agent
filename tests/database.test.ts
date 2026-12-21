@@ -19,6 +19,7 @@ describe.skipIf(!url)("with a database", async () => {
   const agentChat = await import("@/services/agent/chat");
   const approvals = await import("@/services/agent/approvals");
   const memory = await import("@/repositories/memory");
+  const conversation = await import("@/services/agent/conversation");
 
   const address = { fullName: "Ada Obi", phone: "08012345678", address: "1 Allen Avenue", city: "Ikeja", state: "Lagos" };
   let buyer: string;
@@ -428,6 +429,45 @@ describe.skipIf(!url)("with a database", async () => {
       expect(run).toEqual({ status: "failed", input_tokens: 5_000 });
       const [approval] = await db.query<{ status: string }>("SELECT status FROM agent_approvals");
       expect(approval.status).toBe("expired");
+    });
+
+    it("reopens the latest conversation as it was shown, approval outcomes included", async () => {
+      const shoes = await product(sellerA, 20_000_00, 5);
+      // One reply with product links, one with an approval card.
+      const first = await agentChat.chat({ agent: "shopping", user: shopper(), message: "running shoes", complete: model("search_products", { query: "running" }) });
+      if (!first.ok) throw new Error(first.error);
+      const latest = await agentChat.chat({
+        agent: "shopping",
+        user: shopper(),
+        sessionId: first.sessionId,
+        message: "add them",
+        complete: model("add_to_cart", { productId: shoes }),
+      });
+      if (!latest.ok) throw new Error(latest.error);
+      await approvals.decide(shopper(), latest.approvals[0].id, "approve");
+
+      const opened = await conversation.openConversation(shopper(), "shopping");
+      if (!opened.ok) throw new Error(opened.error);
+      expect(opened.sessionId).toBe(latest.sessionId);
+      // The outcome note kept for the model is not shown as a message: the card shows it.
+      expect(opened.messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant"]);
+      expect(opened.messages[1].products).toEqual([expect.objectContaining({ id: shoes })]);
+      expect(opened.messages[3].approvals).toEqual([expect.objectContaining({ state: "done", result: expect.stringContaining("Added") })]);
+
+      // Nobody else sees it, and the business assistant stays for shop owners.
+      expect(await conversation.openConversation({ ...seller(), shopName: null }, "shopping")).toEqual({ ok: true, sessionId: null, messages: [] });
+      expect(await conversation.openConversation(shopper(), "seller")).toMatchObject({ ok: false, status: 403 });
+    });
+
+    it("shows an unanswered approval as expired once its time is up", async () => {
+      const shoes = await product(sellerA, 20_000_00, 5);
+      const answer = await agentChat.chat({ agent: "shopping", user: shopper(), message: "add", complete: model("add_to_cart", { productId: shoes }) });
+      if (!answer.ok) throw new Error(answer.error);
+      const pending = await conversation.openConversation(shopper(), "shopping");
+      expect(pending.ok && pending.messages[1].approvals?.[0].state).toBeUndefined();
+      await db.query("UPDATE agent_approvals SET expires_at = now() - interval '1 minute'");
+      const later = await conversation.openConversation(shopper(), "shopping");
+      expect(later.ok && later.messages[1].approvals?.[0].state).toBe("expired");
     });
 
     it("stops a user who has spent today's token budget", async () => {
