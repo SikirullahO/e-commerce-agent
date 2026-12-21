@@ -16,7 +16,9 @@ import {
   recordRun,
   tokensToday,
 } from "@/repositories/agent-store";
+import { listMemory } from "@/repositories/memory";
 import { looksLikeInjection, redactSensitive } from "./guards";
+import { memoryPrompt } from "./memory";
 import { type Complete, openAiComplete } from "./llm";
 import { type AgentTool, type Proposal, runAgent } from "./runner";
 import { type SellerContext, sellerSystemPrompt, sellerTools } from "./seller-agent";
@@ -86,6 +88,8 @@ export const chat = async (input: {
   if (looksLikeInjection(message)) await audit("suspected_prompt_injection", sessionId, { sample: message.slice(0, 200) });
 
   const history = await loadHistory(sessionId, HISTORY_MESSAGES);
+  // Long-term memory: the user's saved preferences, across conversations.
+  const remembered = memoryPrompt(await listMemory(user.id, agent));
   const started = Date.now();
   const session = sessionId;
   const propose = (action: string, payload: Record<string, unknown>, summary: string) =>
@@ -97,13 +101,13 @@ export const chat = async (input: {
       agent === "seller"
         ? await runAgent<SellerContext>({
             ...common,
-            system: sellerSystemPrompt(user.shopName!),
+            system: sellerSystemPrompt(user.shopName!) + remembered,
             tools: sellerTools as AgentTool<SellerContext>[],
             context: { sellerId: user.id, shopName: user.shopName! },
           })
         : await runAgent<ShopperContext>({
             ...common,
-            system: shoppingSystemPrompt(),
+            system: shoppingSystemPrompt() + remembered,
             tools: shoppingTools,
             context: { userId: user.id },
           });
