@@ -8,7 +8,7 @@ this week?" from their real sales data and prepares price, stock and listing
 changes for them to approve. Both agents remember the preferences you state.
 Checkout runs through **Paystack**.
 
-> **Live demo:** https://e-commerce-agent-ochre.vercel.app · payments run in Paystack test mode
+> **Live demo:** https://e-commerce-agent-demo.vercel.app · payments run in Paystack test mode
 > (card `4084 0840 8408 4081`, any future date, CVV `408`; no real money moves).
 > Demo accounts are shown on the sign-in page.
 
