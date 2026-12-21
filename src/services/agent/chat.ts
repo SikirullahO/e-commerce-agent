@@ -27,6 +27,8 @@ import { type ShopperContext, shoppingSystemPrompt, shoppingTools } from "./shop
 export const MAX_MESSAGE_LENGTH = 1_000;
 /** Earlier turns given to the model with each new message. */
 export const HISTORY_MESSAGES = 12;
+/** Product links shown under one reply. */
+export const PRODUCTS_SHOWN = 3;
 
 export const chatRequestSchema = z.object({
   sessionId: z.string().uuid().nullish(),
@@ -134,11 +136,12 @@ export const chat = async (input: {
 
     // Model text is stored and shown as plain text, with any secrets it echoed removed.
     const reply = redactSensitive(result.reply).text;
+    const products = result.attachments.slice(0, PRODUCTS_SHOWN);
     await addMessages(session, [
       { role: "user", content: message },
-      { role: "assistant", content: reply },
+      { role: "assistant", content: reply, meta: { products, approvalIds: result.proposals.map((proposal) => proposal.id) } },
     ]);
-    return { ok: true, sessionId: session, reply, products: result.attachments.slice(0, 6), approvals: result.proposals };
+    return { ok: true, sessionId: session, reply, products, approvals: result.proposals };
   } catch (error) {
     console.error(`The ${agent} agent failed`, error);
     await audit("run_failed", session);

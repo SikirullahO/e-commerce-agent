@@ -26,12 +26,63 @@ export const loadHistory = async (sessionId: string, limit: number) =>
     )
   ).map((row) => ({ role: row.role, content: row.content }));
 
-export const addMessages = async (sessionId: string, messages: { role: "user" | "assistant"; content: string }[]) => {
+/** What a message showed besides its text. `note` marks the outcome of an approval. */
+export interface MessageMeta {
+  products?: unknown[];
+  approvalIds?: string[];
+  note?: boolean;
+}
+
+export const addMessages = async (sessionId: string, messages: { role: "user" | "assistant"; content: string; meta?: MessageMeta }[]) => {
   for (const message of messages) {
-    await query("INSERT INTO agent_messages (session_id, role, content) VALUES ($1, $2, $3)", [sessionId, message.role, message.content]);
+    await query("INSERT INTO agent_messages (session_id, role, content, meta) VALUES ($1, $2, $3, $4)", [
+      sessionId,
+      message.role,
+      message.content,
+      message.meta ? JSON.stringify(message.meta) : null,
+    ]);
   }
   await query("UPDATE agent_sessions SET updated_at = now() WHERE id = $1", [sessionId]);
 };
+
+/** The user's most recent conversation with this agent, if one is still kept. */
+export const latestSession = async (userId: string, agent: AgentName) =>
+  (
+    await query<{ id: string }>(
+      `SELECT id FROM agent_sessions WHERE user_id = $1 AND agent = $2
+          AND updated_at > now() - make_interval(days => $3)
+        ORDER BY updated_at DESC LIMIT 1`,
+      [userId, agent, SESSION_RETENTION_DAYS],
+    )
+  )[0]?.id ?? null;
+
+/** A conversation as it was shown: the latest messages, oldest first, with their details. */
+export const loadConversation = async (sessionId: string, limit: number) =>
+  query<{ role: "user" | "assistant"; content: string; meta: MessageMeta | null }>(
+    `SELECT role, content, meta FROM (
+       SELECT id, role, content, meta FROM agent_messages WHERE session_id = $1 ORDER BY id DESC LIMIT $2
+     ) latest ORDER BY id`,
+    [sessionId, limit],
+  );
+
+export interface StoredApproval {
+  id: string;
+  summary: string;
+  status: "pending" | "approved" | "rejected" | "expired" | "done" | "failed";
+  result: string | null;
+  expiresAt: Date;
+}
+
+/** The user's own approvals among these ids, as they stand now. */
+export const approvalsByIds = async (userId: string, ids: string[]) =>
+  ids.length
+    ? (
+        await query<{ id: string; summary: string; status: StoredApproval["status"]; result: string | null; expires_at: Date }>(
+          "SELECT id, summary, status, result, expires_at FROM agent_approvals WHERE user_id = $1 AND id = ANY($2::uuid[])",
+          [userId, ids],
+        )
+      ).map((row): StoredApproval => ({ id: row.id, summary: row.summary, status: row.status, result: row.result, expiresAt: row.expires_at }))
+    : [];
 
 /** Tokens spent since midnight UTC, by this user and by the whole site. */
 export const tokensToday = async (userId: string) => {

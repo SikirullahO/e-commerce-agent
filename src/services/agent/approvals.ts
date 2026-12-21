@@ -19,7 +19,8 @@ export const decide = async (user: SessionUser, approvalId: string, decision: "a
   const note = async (status: string, message: string) => {
     await recordEvent({ userId: user.id, sessionId: claimed.sessionId, kind: `approval_${status}`, tool: claimed.action, details: { approvalId } });
     // The conversation records the outcome, so the agent knows it next time.
-    await addMessages(claimed.sessionId, [{ role: "assistant", content: `[${claimed.summary}: ${message}]` }]);
+    // Hidden in the chat window, where the card itself shows the outcome.
+    await addMessages(claimed.sessionId, [{ role: "assistant", content: `[${claimed.summary}: ${message}]`, meta: { note: true } }]);
   };
 
   if (claimed.status === "expired") {
