@@ -2,9 +2,11 @@
 
 A small but complete marketplace for Nigeria where an **AI agent shops for you**.
 Tell it "running shoes under ₦30,000" or "a gift for my mum"; it searches the
-catalogue, compares, and adds items to your cart. Sellers get a dashboard and a
-**business assistant** that answers "how did I do this week?" from their real
-sales data. Checkout runs through **Paystack**.
+catalogue, compares, and proposes cart changes that you approve with one click.
+Sellers get a dashboard and a **business assistant** that answers "how did I do
+this week?" from their real sales data and prepares price, stock and listing
+changes for them to approve. Both agents remember the preferences you state.
+Checkout runs through **Paystack**.
 
 > **Live demo:** _add your Vercel link here_ · payments run in Paystack test mode
 > (card `4084 0840 8408 4081`, any future date, CVV `408`; no real money moves).
@@ -14,14 +16,15 @@ sales data. Checkout runs through **Paystack**.
 
 **Shoppers**
 - Full-text product search with categories, product pages, cart, order history
-- A shopping agent that searches, recommends and manages the cart through tool calls
+- A shopping agent that searches, recommends and proposes cart changes through tool calls
+- It remembers stated preferences (size, budget, style) across conversations; you can see and delete them
 - Checkout through Paystack, with delivery charged per shop (₦1,500)
 
 **Sellers**
 - Open a shop, add and edit products, hide or relist them
 - See paid orders with only their own items, mark them shipped and delivered
 - Revenue, payout after the 5% commission, best sellers and low-stock alerts
-- A read-only business assistant over sales, inventory and orders
+- A business assistant over sales, inventory and orders that proposes price, stock and listing changes
 
 ## How it is built
 
@@ -30,7 +33,7 @@ src/
   app/            pages, server actions and API routes (Next.js App Router)
   components/     UI pieces (agent chat, product card, forms)
   services/       business logic: checkout, Paystack, the agents
-    agent/        tool-calling loop, shopping tools, seller tools
+    agent/        tool-calling loop, guardrails, approvals, memory, shopping and seller tools
   repositories/   all SQL, parameterised, one file per area
   lib/            config, database pool, sessions, money, rate limits
 db/migrations/    the schema as ordered SQL files
@@ -51,11 +54,27 @@ repositories hold SQL. The same layering scales to separate services later.
   late takes the stock again if it is still there, or is marked for refund.
   Paying twice (webhook and return page at once) records the order once.
 - **Money is integer kobo**, so totals never round.
-- **The agent is a tool-calling loop with guard rails.** It uses OpenAI's
-  function calling with at most 5 steps. Every tool argument is validated with
-  zod before it runs, and tools act only for the signed-in user. Seller-written
-  text is treated as data, not instructions. Each user and the whole site have
-  daily message limits, to cap cost.
+- **Human in the loop.** The agents read freely but never change anything
+  themselves. A change (add to cart, new price, restock, hide a product) becomes
+  a proposal with an **Approve / Decline** card. Only the person it was made for
+  can answer it, only once, within 15 minutes, and it is checked again when it
+  runs: a restock proposed at 4 units is refused if a sale moved the stock since.
+- **Guardrails around every message.** In order:
+  - *actor:* the business assistant is only for shop owners;
+  - *session:* conversations live on the server, and an id from another user is refused;
+  - *message:* at most 1,000 characters;
+  - *redaction:* card numbers, CVVs, keys, tokens and passwords are removed before anything reaches the model or the database;
+  - *audit:* likely prompt injections are recorded.
+
+  Each answer is capped at 5 model calls, 8 tool calls, 3 proposals and
+  45 seconds. Daily budgets are counted in messages and in real tokens, per
+  user and site-wide. Every tool call and decision goes into an audit log.
+  Tool arguments are validated with zod, and text written by sellers is treated
+  as data, not instructions.
+- **Memory without personal data.** Only preferences the user stated are kept,
+  up to 20 per assistant. Notes that look like contact details, addresses,
+  payment or identity numbers, or instructions are refused in code. A memory
+  page lists every note with a Forget button.
 - **Security basics are in place.** Passwords use scrypt. Session tokens are
   random and stored only as hashes. Sign-in is rate-limited per account and per
   address. Sellers can only reach their own products and order items. JSON
@@ -80,6 +99,7 @@ npm run dev                     # http://localhost:3000
 ```
 
 Without `OPENAI_API_KEY` the agents are switched off and the rest of the store works.
+The agents need a signed-in user; the demo accounts are on the sign-in page.
 
 ## Tests
 
@@ -94,7 +114,8 @@ The database tests run against a real Postgres. They cover:
 - two buyers racing for the last item;
 - paying twice, a wrong amount, and late payments;
 - sellers being kept to their own data;
-- the agent's cart tools.
+- approvals: owner-only, once, expiry, re-checks;
+- session ownership, redaction, token budgets and memory.
 
 CI runs everything on each push.
 
@@ -110,6 +131,8 @@ CI runs everything on each push.
    - `OPENAI_API_KEY`: optional; the agents are off without it
    - `SEED_DEMO_PASSWORD`: a password for the demo accounts
    - `APP_URL`: your site's address, for example `https://shopagent.vercel.app`
+   - optional daily budgets: `AGENT_DAILY_LIMIT_PER_USER`, `AGENT_DAILY_LIMIT_TOTAL`,
+     `AGENT_DAILY_TOKENS_PER_USER`, `AGENT_DAILY_TOKENS_TOTAL` (see `.env.example`)
 
    Under *Build and Deployment*, set the **Build Command** to `npm run vercel-build`,
    so each deploy applies the database migrations before building.
